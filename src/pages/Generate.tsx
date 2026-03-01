@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   Upload, X, Play, Settings as SettingsIcon, 
   Music, Download, Volume2, VolumeX, 
@@ -8,6 +8,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../i18n/useLanguage';
 import { useGenerationStore } from '../stores/generationStore';
+import { useFilesStore } from '../stores/filesStore';
 import ModernSlider from '../components/ModernSlider';
 
 interface JobSettings {
@@ -44,56 +45,37 @@ const SOCIAL_PLATFORMS = [
 ];
 
 const TRANSITIONS = [
-  { value: 'slide_left', labelKey: 'transition_slide_left', icon: '⬅️', type: 'creative' },
-  { value: 'slide_right', labelKey: 'transition_slide_right', icon: '➡️', type: 'creative' },
-  { value: 'slide_up', labelKey: 'transition_slide_up', icon: '⬆️', type: 'creative' },
-  { value: 'slide_down', labelKey: 'transition_slide_down', icon: '⬇️', type: 'creative' },
-  { value: 'zoom_in', labelKey: 'transition_zoom_in', icon: '🔍', type: 'creative' },
-  { value: 'zoom_out', labelKey: 'transition_zoom_out', icon: '🔎', type: 'creative' },
-  { value: 'wipe_left', labelKey: 'transition_wipe_left', icon: '◀️', type: 'creative' },
-  { value: 'wipe_right', labelKey: 'transition_wipe_right', icon: '▶️', type: 'creative' },
-  { value: 'wipe_up', labelKey: 'transition_wipe_up', icon: '🔼', type: 'creative' },
-  { value: 'wipe_down', labelKey: 'transition_wipe_down', icon: '🔽', type: 'creative' },
-  { value: 'pixelate', labelKey: 'transition_pixelate', icon: '👾', type: 'creative' },
-  { value: 'ripple', labelKey: 'transition_ripple', icon: '💧', type: 'creative' },
-  { value: 'page_curl', labelKey: 'transition_page_curl', icon: '📄', type: 'creative' },
-  { value: 'circle_open', labelKey: 'transition_circle_open', icon: '⭕', type: 'creative' },
-  { value: 'circle_close', labelKey: 'transition_circle_close', icon: '⚫', type: 'creative' },
-  { value: 'spin_in', labelKey: 'transition_spin_in', icon: '🔄', type: 'creative' },
-  { value: 'spin_out', labelKey: 'transition_spin_out', icon: '🔃', type: 'creative' },
-  { value: 'fly_in', labelKey: 'transition_fly_in', icon: '✈️', type: 'creative' },
-  { value: 'fly_out', labelKey: 'transition_fly_out', icon: '🚀', type: 'creative' },
-  { value: 'luma_wipe', labelKey: 'transition_luma_wipe', icon: '🌓', type: 'creative' },
-  { value: 'glitch', labelKey: 'transition_glitch', icon: '📺', type: 'creative' },
-  { value: 'cube3d', labelKey: 'transition_cube3d', icon: '🧊', type: 'creative' },
-  { value: 'flip3d', labelKey: 'transition_flip3d', icon: '🃏', type: 'creative' },
+  // Fades & Zooms
+  { value: 'fade', label: 'Cross Fade', icon: 'âœ¨' },
+  { value: 'fadeblack', label: 'Fade to Black', icon: 'â¬›' },
+  { value: 'fadewhite', label: 'Fade to White', icon: 'â¬œ' },
+  { value: 'dissolve', label: 'Dissolve', icon: 'ðŸ’«' },
+  { value: 'distance', label: 'Distance Zoom', icon: 'ðŸ”' },
+  // Smooth Pans
+  { value: 'smoothleft', label: 'Pan Left Smooth', icon: 'â¬…ï¸' },
+  { value: 'smoothright', label: 'Pan Right Smooth', icon: 'âž¡ï¸' },
+  { value: 'smoothup', label: 'Pan Up Smooth', icon: 'â¬†ï¸' },
+  { value: 'smoothdown', label: 'Pan Down Smooth', icon: 'â¬‡ï¸' },
+  // Wipes & Slices
+  { value: 'wipeleft', label: 'Wipe Left', icon: 'â—€ï¸' },
+  { value: 'wiperight', label: 'Wipe Right', icon: 'â–¶ï¸' },
+  { value: 'hlslice', label: 'Horizontal Slice', icon: 'â«˜' },
+  { value: 'vuslice', label: 'Vertical Slice', icon: 'â«¡' },
+  // Glitch & Distortion
+  { value: 'pixelize', label: 'Pixelate / Glitch', icon: 'ðŸ‘¾' },
+  { value: 'hblur', label: 'Horizontal Blur', icon: 'ðŸ’¨' },
+  // Geometrics
+  { value: 'radial', label: 'Radial Sweep', icon: 'â˜€ï¸' },
+  { value: 'circlecrop', label: 'Circle Open', icon: 'â­•' },
+  { value: 'circleclose', label: 'Circle Close', icon: 'ðŸ”´' },
+  { value: 'rectcrop', label: 'Rectangle Reveal', icon: 'â–¢' },
+  // Slides & Squeezes
+  { value: 'slidedown', label: 'Slide Down', icon: 'â¬‡ï¸' },
+  { value: 'slideup', label: 'Slide Up', icon: 'â¬†ï¸' },
+  { value: 'slideleft', label: 'Slide Left', icon: 'â¬…ï¸' },
+  { value: 'squeezevert', label: 'Squeeze Vertical', icon: 'â†•ï¸' },
+  { value: 'squeezehorz', label: 'Squeeze Horizontal', icon: 'â†”ï¸' }
 ];
-
-const TRANSITION_EFFECT_MAP: Record<string, string> = {
-  slide_left: 'slide',
-  slide_right: 'slide',
-  slide_up: 'slide',
-  slide_down: 'slide',
-  zoom_in: 'zoom',
-  zoom_out: 'zoom',
-  wipe_left: 'curtain',
-  wipe_right: 'curtain',
-  wipe_up: 'curtain',
-  wipe_down: 'curtain',
-  pixelate: 'motionBlur',
-  ripple: 'liquid',
-  page_curl: 'curtain',
-  circle_open: 'splitScreen',
-  circle_close: 'splitScreen',
-  spin_in: 'carousel3d',
-  spin_out: 'perspective',
-  fly_in: 'parallax',
-  fly_out: 'slideScale',
-  luma_wipe: 'crossFade',
-  glitch: 'glitch',
-  cube3d: 'cube3d',
-  flip3d: 'stacked3d'
-};
 
 type FontConfig = {
   id: string;
@@ -123,9 +105,9 @@ const FONTS_CONFIG: FontConfig[] = [
 ];
 
 const FONT_GROUPS = [
-  { id: 'ka', label: 'ქართული' },
+  { id: 'ka', label: 'áƒ¥áƒáƒ áƒ—áƒ£áƒšáƒ˜' },
   { id: 'en', label: 'English' },
-  { id: 'ru', label: 'Русский' }
+  { id: 'ru', label: 'Ð ÑƒÑÑÐºÐ¸Ð¹' }
 ];
 
 const TEXT_STYLE = {
@@ -145,12 +127,14 @@ const Generate: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useLanguage();
   const MAX_IMAGES = 100;
-  const [files, setFiles] = useState<FileItem[]>([]);
+  
+  // Use global files store - persists across navigation!
+  const { files, addFiles, removeFile, reorderFiles, clearFiles, enabledPlatforms, togglePlatform, clearPlatforms } = useFilesStore();
   const [draggedItem, setDraggedItem] = useState<number | null>(null);
   const [settings, setSettings] = useState<JobSettings>({
     fps: 30,
     secondsPerImage: 3.2,
-    transition: 'slide_left',
+    transition: 'fade',
     propertyId: ''
   });
   
@@ -217,14 +201,9 @@ const Generate: React.FC = () => {
   
   // Local refs to track polling
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   
-  // Platform selection state - which platforms are enabled and their formats
-  const [enabledPlatforms, setEnabledPlatforms] = useState<Record<string, boolean>>({
-    tiktok: false,
-    instagram: false,
-    facebook: false,
-    youtube: false
-  });
+  // Format selection state
   const [selectedFormats, setSelectedFormats] = useState<Record<string, string>>({
     tiktok: '9x16',
     instagram: '4x5',
@@ -281,8 +260,8 @@ const Generate: React.FC = () => {
   };
   const transitionEffects = TRANSITIONS.map((transition) => ({
     id: transition.value,
-    label: t(`generate.${transition.labelKey}`),
-    effectId: TRANSITION_EFFECT_MAP[transition.value] ?? 'fade'
+    label: transition.label,
+    effectId: transition.value
   }));
 
   const translateOverlayText = useCallback(async (value: string) => {
@@ -332,11 +311,8 @@ const Generate: React.FC = () => {
     };
   }, [textOverlay.text, autoTranslateEnabled, targetLanguage, translateOverlayText]);
 
-  const togglePlatform = (id: string) => {
-    setEnabledPlatforms(prev => ({
-      ...prev,
-      [id]: !prev[id]
-    }));
+  const handleTogglePlatform = (id: string) => {
+    togglePlatform(id);
     // Auto-configure when enabling
     if (!enabledPlatforms[id]) {
       switch(id) {
@@ -385,37 +361,26 @@ const Generate: React.FC = () => {
     const draggedFile = newFiles[draggedItem];
     newFiles.splice(draggedItem, 1);
     newFiles.splice(index, 0, draggedFile);
-    setFiles(newFiles);
+    reorderFiles(newFiles);
     setDraggedItem(index);
   };
 
   const handleDragEnd = () => setDraggedItem(null);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) addFiles(Array.from(e.target.files));
+    if (e.target.files) processFiles(Array.from(e.target.files));
   };
 
-  const addFiles = (newFiles: File[]) => {
-    setFiles(prev => {
-      const images = newFiles.filter(f => f.type.startsWith('image/'));
-      const remaining = MAX_IMAGES - prev.length;
-      if (remaining <= 0) return prev;
-      const toAdd = images.slice(0, remaining).map((file, index) => ({
-        file,
-        preview: URL.createObjectURL(file),
-        id: `${file.name}-${index}-${Date.now()}`
-      }));
-      return [...prev, ...toAdd];
-    });
-  };
-
-  const removeFile = (index: number) => {
-    setFiles(prev => {
-      const newFiles = [...prev];
-      URL.revokeObjectURL(newFiles[index].preview);
-      newFiles.splice(index, 1);
-      return newFiles;
-    });
+  const processFiles = (newFiles: File[]) => {
+    const images = newFiles.filter(f => f.type.startsWith('image/'));
+    const remaining = MAX_IMAGES - files.length;
+    if (remaining <= 0) return;
+    const toAdd = images.slice(0, remaining).map((file, index) => ({
+      file,
+      preview: URL.createObjectURL(file),
+      id: `${file.name}-${index}-${Date.now()}`
+    }));
+    addFiles(toAdd);
   };
 
   // Global polling effect - runs continuously when there's a jobId
@@ -471,31 +436,49 @@ const Generate: React.FC = () => {
     };
   }, [jobId, status]);
 
+
+  // Recover finished files when coming back from Outputs (or after soft state reset)
+  useEffect(() => {
+    if (!jobId || status !== 'done' || (resultFiles && resultFiles.length > 0)) return;
+    (async () => {
+      try {
+        const res = await fetch(`/api/jobs/${jobId}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.status === 'done' && Array.isArray(data?.files) && data.files.length > 0) {
+          useGenerationStore.getState().completeJob(data.files);
+        }
+      } catch {
+        // noop
+      }
+    })();
+  }, [jobId, status, resultFiles]);
+
   const handleStartJob = async () => {
-    console.log('🚀 startJob called');
-    console.log('📁 files:', files.length);
-    console.log('📱 platforms:', enabledPlatforms);
+    console.log('ðŸš€ startJob called');
+    console.log('ðŸ“ files:', files.length);
+    console.log('ðŸ“± platforms:', enabledPlatforms);
     
     if (files.length === 0) {
       useGenerationStore.getState().updateStatus('idle', {}, t('generate.error_no_images'));
-      console.log('❌ No files');
+      console.log('âŒ No files');
       return;
     }
     
     // Check if at least one platform is enabled
     const hasEnabledPlatform = Object.values(enabledPlatforms).some(enabled => enabled);
-    console.log('✅ hasEnabledPlatform:', hasEnabledPlatform);
+    console.log('âœ… hasEnabledPlatform:', hasEnabledPlatform);
     
     if (!hasEnabledPlatform) {
       useGenerationStore.getState().updateStatus('idle', {}, t('generate.error_no_platform'));
-      console.log('❌ No platform selected');
+      console.log('âŒ No platform selected');
       return;
     }
     
     // Create job with unique ID
     const newJobId = `job_${Date.now()}`;
     useGenerationStore.getState().setJob(newJobId, 'queued');
-    console.log('✅ Job started with ID:', newJobId);
+    console.log('âœ… Job started with ID:', newJobId);
     
     const formData = new FormData();
     files.forEach(f => formData.append('images', f.file));
@@ -505,8 +488,16 @@ const Generate: React.FC = () => {
     const overlayText = await translateOverlayText(textOverlay.text);
 
     // Add text overlay settings
+    const hasOverlayContent = Boolean(
+      (overlayText || '').trim() ||
+      (textOverlay.title || '').trim() ||
+      (textOverlay.price || '').trim() ||
+      (textOverlay.phone || '').trim()
+    );
+
     const overlayData = {
       ...textOverlay,
+      enabled: hasOverlayContent ? (textOverlay.enabled ?? true) : false,
       fontFamily: selectedFont.backend,
       fontKey: selectedFont.id,
       text: overlayText,
@@ -901,7 +892,7 @@ const Generate: React.FC = () => {
              onDrop={(e) => {
                e.preventDefault();
                setIsDragging(false);
-               if (e.dataTransfer.files) addFiles(Array.from(e.dataTransfer.files));
+               if (e.dataTransfer.files) processFiles(Array.from(e.dataTransfer.files));
              }}
            >
             <input ref={fileInputRef} type="file" multiple accept="image/*" className="hidden" id="file-upload" onChange={handleFileSelect} />
@@ -920,10 +911,10 @@ const Generate: React.FC = () => {
                 </p>
                 <button
                   type="button"
-                  onClick={() => { setFiles([]); setDraggedItem(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
+                  onClick={() => { clearFiles(); setDraggedItem(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
                   className="text-xs text-text-muted hover:text-text-primary border border-surface-light rounded-md px-2 py-1 transition-colors"
                 >
-                  გასუფთავება
+                  áƒ’áƒáƒ¡áƒ£áƒ¤áƒ—áƒáƒ•áƒ”áƒ‘áƒ
                 </button>
               </div>
                <div className="grid grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2">
@@ -975,7 +966,7 @@ const Generate: React.FC = () => {
            )}
         </div>
         
-        {/* Progress & Results (Below Image Upload) */}
+        {/* Progress & Results (4 Video Windows) */}
         {(status === 'running' || status === 'queued' || status === 'done') && (
           <div className="grid grid-cols-2 gap-4">
             {['9x16', '1x1', '4x5', '16x9'].map((fmt) => {
@@ -983,11 +974,23 @@ const Generate: React.FC = () => {
               const isDone = pct === 100;
               const file = resultFiles.find(f => f.includes(fmt));
               
+              // Platform name mapping
+              const platformNames: Record<string, string> = {
+                '9x16': 'TikTok',
+                '1x1': 'Facebook',
+                '4x5': 'Instagram',
+                '16x9': 'YouTube'
+              };
+              const platformName = platformNames[fmt] || fmt;
+              
               return (
-                <div key={fmt} className="bg-surface border border-surface-light rounded-xl p-4 flex flex-col h-[450px]">
+                <div key={fmt} className="bg-surface border border-surface-light rounded-xl p-4 flex flex-col h-[300px]">
                   <div className="flex justify-between items-center mb-2">
-                    <span className="text-xs font-bold text-text-muted bg-surface-dark px-2 py-1 rounded">{fmt}</span>
-                    <span className="text-xs text-text-secondary">{isDone ? '✓' : `${pct}%`}</span>
+                    <div className="flex flex-col">
+                      <span className="text-sm font-bold text-primary">{platformName}</span>
+                      <span className="text-xs text-text-muted">{fmt}</span>
+                    </div>
+                    <span className="text-xs text-text-secondary">{isDone ? 'âœ“' : `${pct}%`}</span>
                   </div>
                   <div className="flex-1 flex items-center justify-center bg-surface-dark rounded-lg overflow-hidden mb-3 relative">
                     {isDone && file ? (
@@ -1048,7 +1051,7 @@ const Generate: React.FC = () => {
                       </div>
                       {/* Toggle Switch */}
                       <button
-                        onClick={() => togglePlatform(platform.id)}
+                        onClick={() => handleTogglePlatform(platform.id)}
                         className={`w-12 h-6 rounded-full relative transition-colors ${
                           enabledPlatforms[platform.id] ? 'bg-primary' : 'bg-surface-light'
                         }`}
@@ -1122,7 +1125,7 @@ const Generate: React.FC = () => {
                     { id: 'preview-2', src: '/preview/image2.jpg', alt: 'Preview 2' }
                   ]}
                   selectedId={settings.transition}
-                  selectedEffectId={TRANSITION_EFFECT_MAP[settings.transition] ?? 'fade'}
+                  selectedEffectId={settings.transition}
                   onSelectEffect={(effectId) => setSettings({ ...settings, transition: effectId })}
                 />
               </div>
@@ -1132,7 +1135,7 @@ const Generate: React.FC = () => {
                 <span className="text-xs text-text-secondary">{t('generate.selected_label')} </span>
                 <span className="text-sm font-bold text-primary">
                   {TRANSITIONS.find(t => t.value === settings.transition)?.icon} {' '}
-                  {t(`generate.transition_${settings.transition}`)}
+                  {TRANSITIONS.find(t => t.value === settings.transition)?.label}
                 </span>
               </div>
             </div>
@@ -1196,7 +1199,7 @@ const Generate: React.FC = () => {
                           <span className={`text-sm font-medium ${selectedSampleMusic === sample.id ? 'text-primary' : 'text-text-secondary'}`}>
                             {t('generate.sample_track_name', { index: index + 1, genre: t(`generate.genre_${sample.genreKey}`) })}
                           </span>
-                          <span className="text-xs text-text-muted">{sample.duration} • {t(`generate.genre_${sample.genreKey}`)}</span>
+                          <span className="text-xs text-text-muted">{sample.duration} â€¢ {t(`generate.genre_${sample.genreKey}`)}</span>
                         </div>
                       </div>
                       {isPlayingMusic && selectedSampleMusic === sample.id ? (
@@ -1284,31 +1287,10 @@ const Generate: React.FC = () => {
 
             {/* Generate Button (Moved inside) */}
             {(status === 'running' || status === 'queued') ? (
-              <div className="mt-6 space-y-3">
-                {/* Progress bars for each format */}
-                {[
-                  { key: '9x16', label: 'TikTok 9:16' },
-                  { key: '1x1', label: 'Facebook 1:1' },
-                  { key: '4x5', label: 'Instagram 4:5' },
-                  { key: '16x9', label: 'YouTube 16:9' }
-                ].map(({ key, label }) => {
-                  const pct = progress[key as keyof typeof progress] || 0;
-                  return (
-                    <div key={key} className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-text-secondary">{label}</span>
-                        <span className="text-primary">{pct}%</span>
-                      </div>
-                      <div className="w-full bg-surface-light rounded-full h-2">
-                        <div 
-                          className="bg-primary h-full rounded-full transition-all duration-300" 
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-
+              <div className="mt-6">
+                <div className="text-center text-primary text-sm">
+                  {t('generate.status_rendering')}...
+                </div>
               </div>
             ) : (
               <div className="mt-6">
@@ -1362,3 +1344,4 @@ const Generate: React.FC = () => {
 };
 
 export default Generate;
+

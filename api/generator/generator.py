@@ -1,4 +1,4 @@
-import sys
+﻿import sys
 import os
 import json
 import shutil
@@ -18,8 +18,9 @@ from moviepy.editor import ImageClip, CompositeVideoClip, concatenate_videoclips
 from preprocess import preprocess_images
 from transitions import (
     slide_transition, zoom_transition, wipe_transition,
-    circle_transition, pixelate_transition, spin_transition, 
-    fly_transition, page_curl_transition, ripple_transition
+    circle_transition, pixelate_transition, spin_transition,
+    fly_transition, page_curl_transition, ripple_transition,
+    create_chained_xfade_slideshow, ALLOWED_TRANSITIONS
 )
 
 FONT_FILE_MAP = {
@@ -245,7 +246,7 @@ def create_text_overlay(clip, textOverlay, width, height):
     if not textOverlay.get('enabled', False):
         print("DEBUG: Text overlay disabled")
         return clip
-    
+
     text_value = textOverlay.get('text', '').strip()
     title = textOverlay.get('title', '')
     price = textOverlay.get('price', '')
@@ -254,7 +255,7 @@ def create_text_overlay(clip, textOverlay, width, height):
     color = textOverlay.get('color', 'white')
     show_logo = textOverlay.get('showLogo', False)
     print(f"DEBUG: text_overlay text_len={len(text_value)} position={position} color={color} fontFamily={textOverlay.get('fontFamily')}")
-    
+
     # Color mapping
     color_map = {
         'white': 'white',
@@ -267,7 +268,7 @@ def create_text_overlay(clip, textOverlay, width, height):
         'maroon': '#800000'
     }
     text_color = color_map.get(color, 'white')
-    
+
     position_x = textOverlay.get('positionX', 50)
     position_y = textOverlay.get('positionY', 50)
     try:
@@ -530,7 +531,7 @@ def create_text_overlay(clip, textOverlay, width, height):
     position_x_override = None
     if vertical == 'custom':
         position_x_override = int((width * (position_x / 100.0)) - (width / 2))
-    
+
     # Build text clips
     text_clips = []
     current_y = y_pos
@@ -558,7 +559,7 @@ def create_text_overlay(clip, textOverlay, width, height):
             line_height_px = int(max(size * line_height, size))
             if index < len(lines) - 1:
                 current_y += line_height_px + line_gap
-    
+
     # Logo overlay (top-right)
     if show_logo:
         logo_clip = create_pil_text_clip(
@@ -577,13 +578,13 @@ def create_text_overlay(clip, textOverlay, width, height):
             # Override position for top-right specifically
             logo_clip = logo_clip.set_position((width - 200, 30)).set_duration(clip.duration)
             text_clips.append(logo_clip)
-    
+
     if text_clips:
         # Create a new composite clip where text overlays are added
         # Important: set_duration must be called on the composite clip
         final = CompositeVideoClip([clip] + text_clips, size=(width, height)).set_duration(clip.duration)
         return final
-    
+
     return clip
 
 def is_aspect_match(image_path, target_w, target_h, tolerance=0.03):
@@ -594,6 +595,42 @@ def is_aspect_match(image_path, target_w, target_h, tolerance=0.03):
         return abs(img_ratio - target_ratio) <= tolerance
     except Exception:
         return True
+
+
+def get_aspect_delta(image_path, target_w, target_h):
+    try:
+        with Image.open(image_path) as img:
+            img_ratio = img.width / img.height
+        target_ratio = target_w / target_h
+        return abs(img_ratio - target_ratio)
+    except Exception:
+        return 0.0
+
+
+def should_use_panorama(image_path, target_w, target_h):
+    """
+    Hybrid panorama decision (quality-first, less over-triggering):
+    - Only strong mismatch gets panorama movement
+    - Moderate mismatch uses normal cover crop (faster + cleaner)
+    """
+    target_ratio = target_w / target_h
+    delta = get_aspect_delta(image_path, target_w, target_h)
+
+    # Absolute thresholds tuned per output format.
+    # Larger threshold => fewer panoramas.
+    if abs(target_ratio - (1080/1920)) < 0.001:      # 9:16
+        strong_threshold = 0.35
+    elif abs(target_ratio - (1080/1350)) < 0.001:    # 4:5
+        strong_threshold = 0.28
+    elif abs(target_ratio - 1.0) < 0.001:            # 1:1
+        strong_threshold = 0.35
+    elif abs(target_ratio - (1920/1080)) < 0.001:    # 16:9
+        strong_threshold = 0.45
+    else:
+        strong_threshold = 0.32
+
+    return delta > strong_threshold
+
 
 def make_panorama_clip(image_path, duration, target_w, target_h):
     with Image.open(image_path) as img:
@@ -621,48 +658,120 @@ def generate_format(fmt_key, dimensions, images, temp_base, property_id, output_
     w, h = dimensions
     fps = int(settings.get("fps", 30))
     duration = float(settings.get("secondsPerImage", 3.0))
-    transition_type = settings.get("transition", "cut") 
+    transition_type = settings.get("transition", "fade")
+
+    print("incoming transition:", repr(transition_type))
+
+    # Validate transition
+    if transition_type not in ALLOWED_TRANSITIONS and transition_type not in ['cut', 'fade', 'slide_left', 'slide_right', 'slide_up', 'slide_down',
+                                                                             'zoom_in', 'zoom_out', 'wipe_left', 'wipe_right', 'wipe_up', 'wipe_down',
+                                                                             'circle_open', 'circle_close', 'pixelate', 'spin_in', 'spin_out',
+                                                                             'fly_in', 'fly_out', 'page_curl', 'ripple']:
+        print(f"[WARNING] Unknown transition '{transition_type}', falling back to 'fade'")
+        transition_type = "fade"
+
+    print("validated transition:", transition_type)
     music_file = settings.get("musicFile")
     music_volume = float(settings.get("musicVolume", 0.5))
     trans_duration = float(settings.get("transitionDuration", 0.8))
     text_overlay = settings.get("textOverlay", {})
-    
+
     # DEBUG
     print(f"DEBUG generate_format: fmt_key={fmt_key}, platform_name={platform_name}")
-    
+
     if duration <= trans_duration:
         trans_duration = max(0.1, duration / 2)
 
     print(f"Rendering {fmt_key} ({w}x{h})...")
-    
+
+    def emit_stage_progress(pct):
+        try:
+            pct = max(0, min(100, int(pct)))
+            sys.stderr.write(f"::PROGRESS::{fmt_key}::{pct}\n")
+            sys.stderr.flush()
+        except Exception:
+            pass
+
+    emit_stage_progress(2)
+
     # 1. Preprocess images for this format
     platform_suffix = (platform_name or fmt_key).replace(" ", "").replace("+", "_").lower()
     fmt_temp_dir = os.path.join(temp_base, f"{fmt_key}_{platform_suffix}")
     os.makedirs(fmt_temp_dir, exist_ok=True)
-    
+
     proc_images = preprocess_images(images, fmt_temp_dir, w, h)
-    
+    emit_stage_progress(8)
+
     # 2. Create Clips logic
     main_clips = []
     is_cut = transition_type == "cut"
-    clip_duration = duration if is_cut else duration + (2 * trans_duration)
-    
+    # CHANGED: For proper "Cut + Fade" timing - image shows full duration, then transition
+    clip_duration = duration + trans_duration
+
     for index, (img_path, original_path) in enumerate(zip(proc_images, images)):
-        if not is_aspect_match(original_path, w, h):
+        if should_use_panorama(original_path, w, h):
             clip = make_panorama_clip(original_path, clip_duration, w, h)
         else:
             clip = ImageClip(img_path).set_duration(clip_duration)
         main_clips.append(clip)
+
+    # Native FFmpeg xfade bypass - skip MoviePy PANORAMA rendering
+    is_native_xfade = transition_type in ALLOWED_TRANSITIONS
     
-    # 3. Concatenate
-    if transition_type == "cut":
+    if is_native_xfade and len(proc_images) > 1:
+        print("[FFMPEG] Using native FFmpeg chained xfade pipeline (direct images; mixed-fit in filtergraph)!")
+        print(f"[TIMING] Image duration: {duration}s, Transition: {trans_duration}s")
+        temp_video = os.path.join(temp_base, f"{property_id}_{fmt_key}_native.mp4")
+
+        emit_stage_progress(28)
+        # IMPORTANT: pass images only. Mixed COVER/PANORAMA is selected inside transitions.py
+        fit_threshold_by_platform = settings.get('fitThresholdByPlatform', {}) if isinstance(settings.get('fitThresholdByPlatform', {}), dict) else {}
+        fit_threshold = float(fit_threshold_by_platform.get(platform_name, settings.get('fitThreshold', 0.07)))
+        debug_fit_overlay = bool(settings.get('debugFitOverlay', False))
+        panorama_frame = bool(settings.get('panoramaFrame', False))
+        try:
+            final_clip = create_chained_xfade_slideshow(
+                images,
+                duration,
+                trans_duration,
+                transition_type,
+                w,
+                h,
+                fps,
+                temp_video,
+                fit_threshold=fit_threshold,
+                debug_fit_overlay=debug_fit_overlay,
+                panorama_frame=panorama_frame,
+            )
+        except Exception as first_err:
+            print(f"[RETRY] native xfade first attempt failed for {fmt_key}: {first_err}")
+            try:
+                final_clip = create_chained_xfade_slideshow(
+                    images,
+                    duration,
+                    trans_duration,
+                    transition_type,
+                    w,
+                    h,
+                    fps,
+                    temp_video,
+                    fit_threshold=fit_threshold,
+                    debug_fit_overlay=debug_fit_overlay,
+                    panorama_frame=panorama_frame,
+                )
+            except Exception as second_err:
+                print(f"[FALLBACK] native xfade failed twice for {fmt_key}: {second_err}")
+                print(f"[FALLBACK] switching {fmt_key} to safe compose output (no xfade) to avoid job abort")
+                final_clip = concatenate_videoclips(main_clips, method="compose")
+        emit_stage_progress(40)
+    elif transition_type == "cut":
         final_clip = concatenate_videoclips(main_clips, method="compose")
     else:
         # Custom transitions logic
         final_clips_sequence = []
         for i in range(len(main_clips)):
             current_clip = main_clips[i]
-            
+
             if i == 0:
                 body = current_clip.subclip(0, duration)
                 final_clips_sequence.append(body)
@@ -670,7 +779,7 @@ def generate_format(fmt_key, dimensions, images, temp_base, property_id, output_
                 prev_clip_ref = main_clips[i-1]
                 c1 = prev_clip_ref.subclip(duration, duration + trans_duration)
                 c2 = current_clip.subclip(0, trans_duration)
-                
+
                 # Generate Transition
                 trans = None
                 if transition_type == "fade":
@@ -713,7 +822,7 @@ def generate_format(fmt_key, dimensions, images, temp_base, property_id, output_
                     trans = page_curl_transition(c1, c2, trans_duration)
                 elif transition_type == "ripple":
                     trans = ripple_transition(c1, c2, trans_duration)
-                
+
                 # Mapped Fallbacks for missing transitions
                 elif transition_type == "luma_wipe":
                     trans = wipe_transition(c1, c2, trans_duration, 'left')
@@ -727,39 +836,39 @@ def generate_format(fmt_key, dimensions, images, temp_base, property_id, output_
                     trans = concatenate_videoclips([c1, c2], method="compose", padding=-trans_duration)
                 elif transition_type == "directional_blur_wipe":
                     trans = wipe_transition(c1, c2, trans_duration, 'right')
-                
+
                 else:
                     # Default cut
                     trans = concatenate_videoclips([c1, c2])
 
                 final_clips_sequence.append(trans)
-                
+
                 start = trans_duration
                 end = trans_duration + duration
-                
+
                 body = current_clip.subclip(start, end)
                 final_clips_sequence.append(body)
-        
+
         final_clip = concatenate_videoclips(final_clips_sequence, method="compose")
-    
+
     # 4. Add Text Overlay (if enabled)
     # Apply text overlay to the final concatenated clip instead of individual clips
     # This ensures text stays on top of transitions
     final_clip_with_text = create_text_overlay(final_clip, text_overlay, w, h)
-    
+
     # 5. Add Music (if provided)
     if music_file and os.path.exists(music_file):
         try:
             audio = AudioFileClip(music_file)
             if music_volume != 1.0:
                 audio = audio.volumex(music_volume)
-            
+
             video_duration = final_clip_with_text.duration
             if audio.duration < video_duration:
                 audio = audio.loop(duration=video_duration)
             else:
                 audio = audio.subclip(0, video_duration)
-                
+
             final_clip_with_text = final_clip_with_text.set_audio(audio)
         except Exception as e:
             print(f"Warning: Failed to add music: {e}")
@@ -770,23 +879,23 @@ def generate_format(fmt_key, dimensions, images, temp_base, property_id, output_
     else:
         out_filename = f"{property_id}_{fmt_key}.mp4"
     out_path = os.path.join(output_dir, out_filename)
-    
+
     # Render tuning (4 parallel-friendly)
     render_profile = str(settings.get("renderProfile", "fast_parallel")).lower()
     workers = max(1, int(settings.get("parallelWorkers", 4)))
     cpu_total = max(1, os.cpu_count() or 1)
     threads_per_proc = int(settings.get("ffmpegThreadsPerProcess", max(1, min(4, cpu_total // workers))))
 
-    # CPU profile defaults
+    # CPU profile defaults (raised quality)
     if render_profile == "final_quality":
         cpu_preset = "medium"
-        cpu_crf = "20"
+        cpu_crf = "18"
     elif render_profile == "balanced":
         cpu_preset = "faster"
-        cpu_crf = "21"
+        cpu_crf = "19"
     else:  # fast_parallel / preview
         cpu_preset = "veryfast"
-        cpu_crf = "22"
+        cpu_crf = "20"
 
     use_hw = bool(settings.get("preferHardwareEncode", True))
     encode_attempts = []
@@ -952,19 +1061,20 @@ if __name__ == "__main__":
     parser.add_argument("--id", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--settings", required=True)
-    
+
     args = parser.parse_args()
-    
+
     original_stdout = sys.stdout
     sys.stdout = sys.stderr
-    
+
     try:
         settings = json.loads(args.settings)
         files = generate_slideshow(args.images, args.id, args.output, settings)
-        
+
         sys.stdout = original_stdout
         print(json.dumps({"status": "success", "files": files}))
     except Exception as e:
         sys.stdout = original_stdout
         print(json.dumps({"status": "error", "message": str(e)}))
         sys.exit(0) # Exit with 0 so the node server can parse the error message
+

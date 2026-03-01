@@ -28,8 +28,28 @@ app.use(express.json());
 // Paths
 const UPLOADS_DIR = path.join(process.cwd(), 'uploads');
 const OUTPUTS_DIR = path.join(process.cwd(), 'outputs');
+const GEN_VIDEO_DIR = path.join(process.cwd(), 'GEN VIDEO');
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR);
 if (!fs.existsSync(OUTPUTS_DIR)) fs.mkdirSync(OUTPUTS_DIR);
+if (!fs.existsSync(GEN_VIDEO_DIR)) fs.mkdirSync(GEN_VIDEO_DIR, { recursive: true });
+
+// Keep GEN VIDEO clean: move non-video files out (if any accidental copies exist)
+try {
+    const recoveredDir = path.join(UPLOADS_DIR, '_restored_from_gen_video');
+    if (!fs.existsSync(recoveredDir)) fs.mkdirSync(recoveredDir, { recursive: true });
+    for (const name of fs.readdirSync(GEN_VIDEO_DIR)) {
+        const lower = name.toLowerCase();
+        if (lower.endsWith('.mp4') || lower.endsWith('.mov') || lower.endsWith('.mkv') || lower.endsWith('.webm')) continue;
+        const src = path.join(GEN_VIDEO_DIR, name);
+        const dst = path.join(recoveredDir, name);
+        try {
+            if (fs.statSync(src).isFile()) fs.renameSync(src, dst);
+        } catch {}
+    }
+} catch (e) {
+    console.warn(`[GEN VIDEO] cleanup warning: ${e}`);
+}
+
 
 // Multer Configuration
 type RequestWithJobId = Request & { jobId?: string };
@@ -121,6 +141,18 @@ interface Job {
 const jobs: Record<string, Job> = {};
 const queue: string[] = [];
 let isProcessing = false;
+
+function setAllProgress(job: Job, value: number) {
+    const v = Math.max(0, Math.min(100, Math.round(value)));
+    if (!job.progress) {
+        job.progress = { '9x16': v, '1x1': v, '4x5': v, '16x9': v };
+        return;
+    }
+    (Object.keys(job.progress) as Array<keyof typeof job.progress>).forEach((k) => {
+        const current = Number(job.progress?.[k] ?? 0);
+        if (v >= current) job.progress![k] = v;
+    });
+}
 
 // Queue Processor
 async function processQueue() {
@@ -253,7 +285,12 @@ async function processQueue() {
                 const fmt = progressMatch[1];
                 const pct = parseInt(progressMatch[2]);
                 if (job.progress[fmt] !== undefined) {
-                    job.progress[fmt] = pct;
+                    const current = job.progress[fmt] || 0;
+                    // Keep progress monotonic in UI to avoid visible jump up/down
+                    const scaledPct = Math.round((pct / 100) * 90);
+                    if (scaledPct >= current) {
+                        job.progress[fmt] = scaledPct;
+                    }
                 }
             } else if (line.trim()) {
                 stderr += line + '\n';
@@ -286,14 +323,37 @@ async function processQueue() {
                 
                 if (result && result.status === 'success') {
                     job.files = result.files;
-                    
-                    // Create ZIP
-                    const zipName = `${job.propertyId}_output.zip`;
-                    const zipPath = path.join(job.outputDir, zipName);
-                    
-                    await createZip(job.outputDir, job.files!, zipPath);
-                    job.zipFile = zipPath;
-                    job.status = 'done';
+
+                    // Validate outputs are real files (exists + size > 0) before marking done
+                    const invalidOutputs: string[] = [];
+                    for (const f of (job.files || [])) {
+                        const pth = path.join(job.outputDir, f);
+                        try {
+                            const st = fs.statSync(pth);
+                            if (!st.isFile() || st.size <= 0) {
+                                invalidOutputs.push(`${f} (size=${st.size})`);
+                            }
+                        } catch {
+                            invalidOutputs.push(`${f} (missing)`);
+                        }
+                    }
+
+                    if (invalidOutputs.length > 0) {
+                        job.status = 'error';
+                        job.error = `Output validation failed: ${invalidOutputs.join(', ')}`;
+                    } else {
+                        // Create ZIP
+                        const zipName = `${job.propertyId}_output.zip`;
+                        const zipPath = path.join(job.outputDir, zipName);
+
+                        setAllProgress(job, 90);
+                        await createZip(job.outputDir, job.files!, zipPath);
+                        job.zipFile = zipPath;
+                        setAllProgress(job, 97);
+                        mirrorGeneratedVideosToGenVideo(job);
+                        setAllProgress(job, 100);
+                        job.status = 'done';
+                    }
                 } else {
                     job.status = 'error';
                     job.error = result?.message || 'Unknown python error (no JSON result)';
@@ -312,6 +372,23 @@ async function processQueue() {
         // Trigger next job
         processQueue();
     });
+}
+
+
+function mirrorGeneratedVideosToGenVideo(job: Job): void {
+    if (!job.files || job.files.length === 0) return;
+    for (const f of job.files) {
+        if (!f.toLowerCase().endsWith('.mp4')) continue;
+        const src = path.join(job.outputDir, f);
+        const dst = path.join(GEN_VIDEO_DIR, f);
+        try {
+            if (fs.existsSync(src)) {
+                fs.copyFileSync(src, dst);
+            }
+        } catch (e) {
+            console.warn(`[GEN VIDEO] Failed to mirror ${f}: ${e}`);
+        }
+    }
 }
 
 function createZip(sourceDir: string, files: string[], outPath: string): Promise<void> {
@@ -497,8 +574,20 @@ app.post('/api/generate', upload.fields([{ name: 'images', maxCount: 100 }, { na
         const textOverlay = JSON.parse(req.body.textOverlay || '{}') as TextOverlay;
 
         const rawText = typeof textOverlay.text === 'string' ? textOverlay.text : '';
-        const sanitizedText = rawText.replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+        const rawTitle = typeof textOverlay.title === 'string' ? textOverlay.title : '';
+        const rawPrice = typeof textOverlay.price === 'string' ? textOverlay.price : '';
+        const rawPhone = typeof textOverlay.phone === 'string' ? textOverlay.phone : '';
+        const sanitizeInline = (v: string) => v.replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+
+        const sanitizedText = sanitizeInline(rawText);
+        const sanitizedTitle = sanitizeInline(rawTitle);
+        const sanitizedPrice = sanitizeInline(rawPrice);
+        const sanitizedPhone = sanitizeInline(rawPhone);
+
         const limitedText = sanitizedText.length > 200 ? sanitizedText.slice(0, 200) : sanitizedText;
+        const limitedTitle = sanitizedTitle.length > 120 ? sanitizedTitle.slice(0, 120) : sanitizedTitle;
+        const limitedPrice = sanitizedPrice.length > 80 ? sanitizedPrice.slice(0, 80) : sanitizedPrice;
+        const limitedPhone = sanitizedPhone.length > 80 ? sanitizedPhone.slice(0, 80) : sanitizedPhone;
         const clampNumber = (value: unknown, fallback: number, min: number, max: number) => {
             const num = typeof value === 'number' ? value : Number(value);
             if (Number.isNaN(num)) return fallback;
@@ -508,7 +597,10 @@ app.post('/api/generate', upload.fields([{ name: 'images', maxCount: 100 }, { na
         const normalizedTextOverlay: TextOverlay = {
             ...textOverlay,
             text: limitedText,
-            enabled: limitedText.length > 0 ? (textOverlay.enabled ?? true) : false,
+            title: limitedTitle,
+            price: limitedPrice,
+            phone: limitedPhone,
+            enabled: (limitedText.length > 0 || limitedTitle.length > 0 || limitedPrice.length > 0 || limitedPhone.length > 0) ? (textOverlay.enabled ?? true) : false,
             positionX: clampNumber(textOverlay.positionX, 50, 0, 100),
             positionY: clampNumber(textOverlay.positionY, 50, 0, 100),
             fontSize: clampNumber(textOverlay.fontSize, 100, 10, 300),
@@ -581,16 +673,53 @@ app.post('/api/generate', upload.fields([{ name: 'images', maxCount: 100 }, { na
     }
 });
 
+
+function scanJobArtifactsFromDisk(jobId: string) {
+    const dir = path.join(OUTPUTS_DIR, jobId);
+    if (!fs.existsSync(dir)) {
+        return { files: [] as string[], zipFile: undefined as string | undefined };
+    }
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name);
+    const files = entries.filter(n => n.toLowerCase().endsWith('.mp4'));
+    const zipFile = entries.find(n => n.toLowerCase().endsWith('.zip'));
+    return { files, zipFile };
+}
+
 // 2. Get Job Status
 app.get('/api/jobs/:id', (req, res) => {
-    const job = jobs[req.params.id];
-    if (!job) return res.status(404).json({ error: 'Job not found' });
-    
+    const jobId = req.params.id;
+    const job = jobs[jobId];
+
+    // Prevent browser/proxy caching so progress is always live
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+
+    const disk = scanJobArtifactsFromDisk(jobId);
+
+    // Fallback: if job state was lost (dev restart), recover done job from disk
+    if (!job) {
+        if (disk.files.length > 0 || disk.zipFile) {
+            return res.json({
+                jobId,
+                status: 'done',
+                files: disk.files,
+                zipFile: disk.zipFile,
+                error: undefined,
+                progress: { '9x16': 100, '1x1': 100, '4x5': 100, '16x9': 100 }
+            });
+        }
+        return res.status(404).json({ error: 'Job not found' });
+    }
+
+    const files = (job.files && job.files.length > 0) ? job.files : disk.files;
+    const zipFile = job.zipFile ? path.basename(job.zipFile) : disk.zipFile;
+
     res.json({
         jobId: job.id,
         status: job.status,
-        files: job.files,
-        zipFile: job.zipFile ? path.basename(job.zipFile) : undefined,
+        files,
+        zipFile,
         error: job.error,
         progress: job.progress
     });
@@ -611,6 +740,16 @@ app.get('/api/jobs/:id/download/:filename', (req, res) => {
     const filePath = path.join(job.outputDir, filename);
     if (!fs.existsSync(filePath)) return res.status(404).send('File not found');
     
+    // Mirror only downloaded MP4 into local "GEN VIDEO" folder
+    if (filename.toLowerCase().endsWith('.mp4')) {
+        try {
+            const targetPath = path.join(GEN_VIDEO_DIR, filename);
+            fs.copyFileSync(filePath, targetPath);
+        } catch (e) {
+            console.warn(`[Download Mirror] Failed to copy ${filename} to GEN VIDEO: ${e}`);
+        }
+    }
+
     res.download(filePath);
 });
 
@@ -657,17 +796,52 @@ app.post('/api/jobs/:id/cancel', (req, res) => {
 
 // 6. List Jobs (Outputs Page)
 app.get('/api/jobs', (req, res) => {
-    // Return list of jobs sorted by date desc
-    const list = Object.values(jobs)
-        .sort((a, b) => b.createdAt - a.createdAt)
-        .map(j => ({
-            jobId: j.id,
-            propertyId: j.propertyId,
-            status: j.status,
-            createdAt: j.createdAt,
-            filesCount: j.files ? j.files.length : 0,
-            hasZip: !!j.zipFile
-        }));
+    // Prevent caching so UI sees new jobs immediately
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+
+    // In-memory jobs first
+    const inMemory = Object.values(jobs)
+        .map(j => {
+            const disk = scanJobArtifactsFromDisk(j.id);
+            return {
+                jobId: j.id,
+                propertyId: j.propertyId,
+                status: j.status,
+                createdAt: j.createdAt,
+                filesCount: (j.files && j.files.length > 0) ? j.files.length : disk.files.length,
+                hasZip: !!(j.zipFile || disk.zipFile)
+            };
+        });
+
+    // Add disk-only jobs (survive dev restarts)
+    const known = new Set(inMemory.map(j => j.jobId));
+    const diskOnly: Array<{ jobId: string; propertyId: string; status: string; createdAt: number; filesCount: number; hasZip: boolean; }> = [];
+    if (fs.existsSync(OUTPUTS_DIR)) {
+        for (const dir of fs.readdirSync(OUTPUTS_DIR, { withFileTypes: true })) {
+            if (!dir.isDirectory()) continue;
+            const jobId = dir.name;
+            if (known.has(jobId)) continue;
+            const artifacts = scanJobArtifactsFromDisk(jobId);
+            if (artifacts.files.length === 0 && !artifacts.zipFile) continue;
+            const dirPath = path.join(OUTPUTS_DIR, jobId);
+            let createdAt = Date.now();
+            try {
+                createdAt = fs.statSync(dirPath).mtimeMs;
+            } catch {}
+            diskOnly.push({
+                jobId,
+                propertyId: jobId,
+                status: 'done',
+                createdAt,
+                filesCount: artifacts.files.length,
+                hasZip: !!artifacts.zipFile
+            });
+        }
+    }
+
+    const list = [...inMemory, ...diskOnly].sort((a, b) => b.createdAt - a.createdAt);
     res.json(list);
 });
 

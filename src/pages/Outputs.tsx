@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+﻿import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Archive, Youtube, Instagram, Facebook, Video, Film, Trash2, Loader2 } from 'lucide-react';
 import { useLanguage } from '../i18n/useLanguage';
 import { useGenerationStore, useHasActiveJob } from '../stores/generationStore';
@@ -23,8 +23,9 @@ interface JobDetails {
 
 const Outputs: React.FC = () => {
   const { t } = useLanguage();
-  const { currentJob, clearCurrentJob } = useGenerationStore();
+  const { status: activeJobStatus, jobId: activeJobId, clearJob } = useGenerationStore();
   const hasActiveJob = useHasActiveJob();
+  const currentJob = hasActiveJob ? { status: activeJobStatus, jobId: activeJobId } : null;
   const [jobs, setJobs] = useState<Job[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedJobDetails, setSelectedJobDetails] = useState<JobDetails | null>(null);
@@ -149,7 +150,7 @@ const Outputs: React.FC = () => {
             <div className="p-8 text-center text-[#9CA3AF]">{t('outputs.no_runs')}</div>
           ) : (
             jobs.map(job => (
-              <div 
+              <div
                 key={job.jobId}
                 onClick={() => setSelectedJobId(job.jobId)}
                 className={`p-4 border-b border-[#374151] cursor-pointer hover:bg-[#1F2937] transition-colors ${selectedJobId === job.jobId ? 'bg-[#1F2937] border-l-4 border-l-[#F97316]' : 'border-l-4 border-l-transparent'}`}
@@ -187,7 +188,7 @@ const Outputs: React.FC = () => {
                  )}
                </div>
                {selectedJobDetails.zipFile && (
-                 <a 
+                 <a
                    href={`/api/jobs/${selectedJobId}/download/${selectedJobDetails.zipFile}`}
                    className="btn bg-[#F97316] hover:bg-[#EA580C] text-white flex items-center"
                  >
@@ -213,19 +214,19 @@ const Outputs: React.FC = () => {
                     <div className="flex justify-center items-start z-10 mb-4 bg-[#111827] p-2 rounded-lg w-full">
                         {getIconForFile(file)}
                     </div>
-                    
+
                     {/* Middle: Video Preview */}
                     <div className="flex-1 relative bg-black rounded border border-[#374151] overflow-hidden mb-4">
-                        <video 
-                            controls 
+                        <video
+                            controls
                             className="w-full h-full object-contain"
-                            src={`/api/jobs/${selectedJobId}/download/${file}`} 
+                            src={`/api/jobs/${selectedJobId}/download/${file}?v=${selectedJobId}`}
                         />
                     </div>
 
                     {/* Bottom: Download */}
                     <div className="z-30 mt-auto">
-                      <a 
+                      <a
                         href={`/api/jobs/${selectedJobId}/download/${file}`}
                         className="w-full flex items-center justify-center bg-[#374151] hover:bg-[#4B5563] text-white text-sm py-3 rounded transition-colors border border-[#4B5563]"
                       >
@@ -248,3 +249,5 @@ const Outputs: React.FC = () => {
 };
 
 export default Outputs;
+
+

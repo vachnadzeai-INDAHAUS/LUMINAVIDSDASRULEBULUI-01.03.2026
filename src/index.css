@@ -597,6 +597,254 @@ input[type="range"]::-moz-range-thumb {
   @apply animate-spin rounded-full border-2 border-surface-light border-t-primary;
 }
 
+/* ============================================
+   NEW FFmpeg XFADE TRANSITIONS
+   Added to match backend transition IDs
+   ============================================ */
+
+/* Fade to Black */
+.effect-slider[data-effect="fadeblack"] .effect-slider__slide {
+  opacity: 0;
+  filter: brightness(0);
+}
+
+.effect-slider[data-effect="fadeblack"] .effect-slider__slide.is-active {
+  opacity: 1;
+  filter: brightness(1);
+}
+
+/* Fade to White */
+.effect-slider[data-effect="fadewhite"] .effect-slider__slide {
+  opacity: 0;
+  filter: brightness(2);
+}
+
+.effect-slider[data-effect="fadewhite"] .effect-slider__slide.is-active {
+  opacity: 1;
+  filter: brightness(1);
+}
+
+/* Dissolve */
+.effect-slider[data-effect="dissolve"] .effect-slider__slide {
+  opacity: 0;
+  mix-blend-mode: overlay;
+}
+
+.effect-slider[data-effect="dissolve"] .effect-slider__slide.is-active {
+  opacity: 1;
+}
+
+/* Distance Zoom */
+.effect-slider[data-effect="distance"] .effect-slider__slide {
+  opacity: 0;
+  transform: scale(1.5);
+  filter: blur(4px);
+}
+
+.effect-slider[data-effect="distance"] .effect-slider__slide.is-active {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
+
+/* Smooth Pans */
+.effect-slider[data-effect="smoothleft"] .effect-slider__slide {
+  opacity: 0;
+  transform: translateX(30%);
+}
+
+.effect-slider[data-effect="smoothleft"] .effect-slider__slide.is-active {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.effect-slider[data-effect="smoothright"] .effect-slider__slide {
+  opacity: 0;
+  transform: translateX(-30%);
+}
+
+.effect-slider[data-effect="smoothright"] .effect-slider__slide.is-active {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.effect-slider[data-effect="smoothup"] .effect-slider__slide {
+  opacity: 0;
+  transform: translateY(30%);
+}
+
+.effect-slider[data-effect="smoothup"] .effect-slider__slide.is-active {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.effect-slider[data-effect="smoothdown"] .effect-slider__slide {
+  opacity: 0;
+  transform: translateY(-30%);
+}
+
+.effect-slider[data-effect="smoothdown"] .effect-slider__slide.is-active {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Wipes */
+.effect-slider[data-effect="wipeleft"] .effect-slider__slide {
+  clip-path: inset(0 100% 0 0);
+}
+
+.effect-slider[data-effect="wipeleft"] .effect-slider__slide.is-active {
+  clip-path: inset(0 0 0 0);
+}
+
+.effect-slider[data-effect="wiperight"] .effect-slider__slide {
+  clip-path: inset(0 0 0 100%);
+}
+
+.effect-slider[data-effect="wiperight"] .effect-slider__slide.is-active {
+  clip-path: inset(0 0 0 0);
+}
+
+/* Slices */
+.effect-slider[data-effect="hlslice"] .effect-slider__slide {
+  clip-path: inset(50% 0 50% 0);
+}
+
+.effect-slider[data-effect="hlslice"] .effect-slider__slide.is-active {
+  clip-path: inset(0 0 0 0);
+}
+
+.effect-slider[data-effect="vuslice"] .effect-slider__slide {
+  clip-path: inset(0 50% 0 50%);
+}
+
+.effect-slider[data-effect="vuslice"] .effect-slider__slide.is-active {
+  clip-path: inset(0 0 0 0);
+}
+
+/* Pixelate / Glitch (Enhanced) */
+.effect-slider[data-effect="pixelize"] .effect-slider__slide {
+  opacity: 0;
+}
+
+.effect-slider[data-effect="pixelize"] .effect-slider__slide.is-active {
+  opacity: 1;
+  animation: effect-pixelize 600ms steps(8, end);
+}
+
+@keyframes effect-pixelize {
+  0% { filter: blur(0) contrast(1); }
+  20% { filter: blur(2px) contrast(1.2); }
+  40% { filter: blur(4px) contrast(1.5); }
+  60% { filter: blur(2px) contrast(1.3); }
+  80% { filter: blur(1px) contrast(1.1); }
+  100% { filter: blur(0) contrast(1); }
+}
+
+/* Horizontal Blur */
+.effect-slider[data-effect="hblur"] .effect-slider__slide {
+  opacity: 0;
+  filter: blur(10px) saturate(2);
+  transform: scaleX(1.2);
+}
+
+.effect-slider[data-effect="hblur"] .effect-slider__slide.is-active {
+  opacity: 1;
+  filter: blur(0) saturate(1);
+  transform: scaleX(1);
+}
+
+/* Radial Sweep */
+.effect-slider[data-effect="radial"] .effect-slider__slide {
+  clip-path: circle(0% at 50% 50%);
+}
+
+.effect-slider[data-effect="radial"] .effect-slider__slide.is-active {
+  clip-path: circle(100% at 50% 50%);
+}
+
+/* Circle Crop (Open) */
+.effect-slider[data-effect="circlecrop"] .effect-slider__slide {
+  clip-path: circle(0% at 50% 50%);
+}
+
+.effect-slider[data-effect="circlecrop"] .effect-slider__slide.is-active {
+  clip-path: circle(150% at 50% 50%);
+}
+
+/* Circle Close */
+.effect-slider[data-effect="circleclose"] .effect-slider__slide {
+  clip-path: circle(150% at 50% 50%);
+}
+
+.effect-slider[data-effect="circleclose"] .effect-slider__slide.is-active {
+  clip-path: circle(0% at 50% 50%);
+}
+
+/* Rectangle Reveal */
+.effect-slider[data-effect="rectcrop"] .effect-slider__slide {
+  clip-path: inset(50% 50% 50% 50%);
+}
+
+.effect-slider[data-effect="rectcrop"] .effect-slider__slide.is-active {
+  clip-path: inset(0 0 0 0);
+}
+
+/* Slides */
+.effect-slider[data-effect="slidedown"] .effect-slider__slide {
+  transform: translateY(-100%);
+}
+
+.effect-slider[data-effect="slidedown"] .effect-slider__slide.is-active {
+  transform: translateY(0);
+}
+
+.effect-slider[data-effect="slideup"] .effect-slider__slide {
+  transform: translateY(100%);
+}
+
+.effect-slider[data-effect="slideup"] .effect-slider__slide.is-active {
+  transform: translateY(0);
+}
+
+.effect-slider[data-effect="slideleft"] .effect-slider__slide {
+  transform: translateX(100%);
+}
+
+.effect-slider[data-effect="slideleft"] .effect-slider__slide.is-active {
+  transform: translateX(0);
+}
+
+/* Squeezes */
+.effect-slider[data-effect="squeezevert"] .effect-slider__slide {
+  opacity: 0;
+  transform: scaleY(0.1);
+}
+
+.effect-slider[data-effect="squeezevert"] .effect-slider__slide.is-active {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.effect-slider[data-effect="squeezehorz"] .effect-slider__slide {
+  opacity: 0;
+  transform: scaleX(0.1);
+}
+
+.effect-slider[data-effect="squeezehorz"] .effect-slider__slide.is-active {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+/* Default fallback for any missing effects */
+.effect-slider .effect-slider__slide {
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.effect-slider__slide.is-active {
+  transition-duration: 0.5s;
+}
+
 /* Glass effect */
 .glass {
   @apply bg-surface/80 backdrop-blur-lg border border-surface-light;
