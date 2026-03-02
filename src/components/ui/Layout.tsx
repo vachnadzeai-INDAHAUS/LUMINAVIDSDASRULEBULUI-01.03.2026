@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { Video, Menu, HelpCircle, Globe } from 'lucide-react';
 import { useLanguage } from '../../i18n/useLanguage';
@@ -13,16 +13,18 @@ const Layout: React.FC = () => {
         <div className="w-full flex justify-between items-center">
           {/* Left: Logo */}
           <div className="flex items-center space-x-3">
-            <div className="w-14 h-14 relative flex items-center justify-center">
+            <div className="h-[54px] relative flex items-center justify-center overflow-visible">
                <img
-                 src="/src/assets/logo-main.jpg"
+                 src="/src/assets/logo-new.png"
                  alt="Lumina Vids Logo"
-                 className="w-full h-full object-contain drop-shadow-lg rounded-lg"
+                 className="h-full w-auto object-contain drop-shadow-lg scale-[1.12] origin-center"
                />
             </div>
-            <div className="flex flex-col leading-none">
-              <span className="text-lg font-black tracking-widest text-[#FF8A1F] drop-shadow-md font-['Oswald']">LUMINA</span>
-              <span className="text-lg font-black tracking-widest text-[#FF8A1F] drop-shadow-md font-['Oswald']">VIDS</span>
+            <div className="leading-none">
+              <div className="text-[30px] sm:text-[34px] font-extrabold tracking-[0.18em] uppercase bg-gradient-to-r from-[#FDBA74] via-[#F97316] to-[#EA580C] bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(249,115,22,0.35)] whitespace-nowrap" style={{ fontFamily: 'Inter, system-ui, sans-serif' }}>
+                Lumina Vids
+              </div>
+              <div className="text-[10px] tracking-[0.28em] text-[#93A4BC] uppercase mt-0.5">Creative Video Studio</div>
             </div>
           </div>
           
@@ -68,8 +70,8 @@ const Layout: React.FC = () => {
                 className="bg-[#1F2937] text-sm text-[#FF8A1F] border border-[#374151] rounded px-2 py-1 focus:outline-none focus:border-[#FF8A1F] hover:border-[#FF8A1F]/50 transition-colors cursor-pointer"
               >
                 <option value="en">English</option>
-                <option value="ka">ქართული</option>
-                <option value="ru">Русский</option>
+                <option value="ka">áƒ¥áƒáƒ áƒ—áƒ£áƒšáƒ˜</option>
+                <option value="ru">Ð ÑƒÑÑÐºÐ¸Ð¹</option>
               </select>
             </div>
           </div>
@@ -87,3 +89,4 @@ const Layout: React.FC = () => {
 };
 
 export default Layout;
+

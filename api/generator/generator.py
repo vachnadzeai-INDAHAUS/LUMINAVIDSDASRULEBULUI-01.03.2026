@@ -267,7 +267,15 @@ def create_text_overlay(clip, textOverlay, width, height):
         'gray': '#6B7280',
         'maroon': '#800000'
     }
-    text_color = color_map.get(color, 'white')
+    # Support both named colors and custom HEX (e.g. #A1B2C3)
+    if isinstance(color, str) and color.startswith('#') and len(color) == 7:
+        try:
+            int(color[1:], 16)
+            text_color = color
+        except Exception:
+            text_color = color_map.get(color, 'white')
+    else:
+        text_color = color_map.get(color, 'white')
 
     position_x = textOverlay.get('positionX', 50)
     position_y = textOverlay.get('positionY', 50)

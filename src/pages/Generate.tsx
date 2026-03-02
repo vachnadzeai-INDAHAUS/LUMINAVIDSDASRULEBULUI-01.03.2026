@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../i18n/useLanguage';
+import CustomVideoPlayer from '../components/CustomVideoPlayer';
 import { useGenerationStore } from '../stores/generationStore';
 import { useFilesStore } from '../stores/filesStore';
 import ModernSlider from '../components/ModernSlider';
@@ -24,7 +25,7 @@ interface TextOverlay {
   position: 'top-left' | 'top-center' | 'top-right' | 'center-left' | 'center' | 'center-right' | 'bottom-left' | 'bottom-center' | 'bottom-right' | 'custom';
   positionX: number;
   positionY: number;
-  color: 'white' | 'black' | 'orange' | 'red' | 'green' | 'sky' | 'gray' | 'maroon';
+  color: string;
   showLogo: boolean;
   fontSize: number;
   fontSizeUnit: 'px' | 'percent';
@@ -77,6 +78,50 @@ const TRANSITIONS = [
   { value: 'squeezehorz', label: 'Squeeze Horizontal', icon: 'â†”ï¸' }
 ];
 
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+const hexToHsl = (hex: string) => {
+  const safe = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#FFFFFF';
+  const r = parseInt(safe.slice(1, 3), 16) / 255;
+  const g = parseInt(safe.slice(3, 5), 16) / 255;
+  const b = parseInt(safe.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0;
+  const l = (max + min) / 2;
+  const d = max - min;
+  let sVal = 0;
+  if (d !== 0) {
+    sVal = d / (1 - Math.abs(2 * l - 1));
+    switch (max) {
+      case r: h = ((g - b) / d) % 6; break;
+      case g: h = (b - r) / d + 2; break;
+      default: h = (r - g) / d + 4; break;
+    }
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return { h: Math.round(h), s: Math.round(sVal * 100), l: Math.round(l * 100) };
+};
+
+const hslToHex = (h: number, s: number, l: number) => {
+  const H = ((h % 360) + 360) % 360;
+  const S = clamp01(s / 100);
+  const L = clamp01(l / 100);
+  const c = (1 - Math.abs(2 * L - 1)) * S;
+  const x = c * (1 - Math.abs(((H / 60) % 2) - 1));
+  const m = L - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (H < 60) [r, g, b] = [c, x, 0];
+  else if (H < 120) [r, g, b] = [x, c, 0];
+  else if (H < 180) [r, g, b] = [0, c, x];
+  else if (H < 240) [r, g, b] = [0, x, c];
+  else if (H < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const toHex = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+};
+
 type FontConfig = {
   id: string;
   label: string;
@@ -105,9 +150,9 @@ const FONTS_CONFIG: FontConfig[] = [
 ];
 
 const FONT_GROUPS = [
-  { id: 'ka', label: 'áƒ¥áƒáƒ áƒ—áƒ£áƒšáƒ˜' },
+  { id: 'ka', label: 'ქართული' },
   { id: 'en', label: 'English' },
-  { id: 'ru', label: 'Ð ÑƒÑÑÐºÐ¸Ð¹' }
+  { id: 'ru', label: 'Русский' }
 ];
 
 const TEXT_STYLE = {
@@ -160,7 +205,7 @@ const Generate: React.FC = () => {
   const previewRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const TEXT_COLORS: { name: TextOverlay['color']; value: string }[] = [
+    const TEXT_COLORS: { name: string; value: string }[] = [
     { name: 'white', value: '#FFFFFF' },
     { name: 'black', value: '#000000' },
     { name: 'orange', value: '#F97316' },
@@ -170,6 +215,29 @@ const Generate: React.FC = () => {
     { name: 'gray', value: '#6B7280' },
     { name: 'maroon', value: '#800000' }
   ];
+
+  const resolvedOverlayColor = textOverlay.color?.startsWith('#')
+    ? textOverlay.color
+    : (TEXT_COLORS.find(c => c.name === textOverlay.color)?.value || '#FFFFFF');
+
+  const initialHsl = hexToHsl(resolvedOverlayColor);
+  const [customHue, setCustomHue] = useState(initialHsl.h);
+  const [customSat, setCustomSat] = useState(initialHsl.s);
+  const [customLight, setCustomLight] = useState(initialHsl.l);
+
+  useEffect(() => {
+    if (!textOverlay.color?.startsWith('#')) return;
+    const hsl = hexToHsl(textOverlay.color);
+    setCustomHue(hsl.h);
+    setCustomSat(hsl.s);
+    setCustomLight(hsl.l);
+  }, [textOverlay.color]);
+
+  const applyCustomColor = (nextHue: number, nextSat: number, nextLight: number) => {
+    const hex = hslToHex(nextHue, nextSat, nextLight);
+    setTextOverlay({ ...textOverlay, color: hex });
+  };
+
 
   // Outro Videos
   const OUTRO_VIDEOS = Array.from({ length: 6 }, (_, i) => ({
@@ -668,7 +736,7 @@ const Generate: React.FC = () => {
                     className="absolute w-[90%] z-10"
                     style={{
                       ...getPreviewStyle(textOverlay),
-                      color: TEXT_COLORS.find(c => c.name === textOverlay.color)?.value || 'white',
+                      color: resolvedOverlayColor,
                       textShadow: textOverlay.color === 'white' ? '0 1px 3px rgba(0,0,0,0.6)' : 'none'
                     }}
                   >
@@ -693,7 +761,7 @@ const Generate: React.FC = () => {
                    <div className="flex items-center">
                      <div 
                        className="w-4 h-4 rounded-md border border-surface-light mr-2"
-                       style={{ backgroundColor: TEXT_COLORS.find(c => c.name === textOverlay.color)?.value || '#FFF' }}
+                       style={{ backgroundColor: resolvedOverlayColor }}
                      />
                      <svg className="w-4 h-4 text-text-muted group-open:rotate-180 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                    </div>
@@ -713,9 +781,65 @@ const Generate: React.FC = () => {
                        />
                      ))}
                    </div>
-                   
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-3 gap-1 bg-surface p-1 rounded-lg">
+
+                   <div className="rounded-2xl px-3.5 py-3 border border-primary/20 bg-gradient-to-br from-[#0f172a] via-[#162033] to-[#1f2937] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_24px_rgba(0,0,0,0.28)] space-y-3 mb-4">
+                     <div className="flex items-center justify-between">
+                       <span className="text-xs font-semibold tracking-wide text-[#dbe7ff]">Custom color</span>
+                       <div className="w-7 h-7 rounded-full border-2 border-white/25 shadow-[0_0_0_3px_rgba(249,115,22,0.15)]" style={{ backgroundColor: resolvedOverlayColor }} />
+                     </div>
+
+                     <div className="space-y-3 mt-5">
+                       <div className="flex items-center justify-between text-[11px] text-[#cbd5e1]"><span>Hue</span><span>{customHue}°</span></div>
+                       <input
+                         type="range"
+                         min={0}
+                         max={360}
+                         value={customHue}
+                         onChange={(e) => {
+                           const v = Number(e.target.value);
+                           setCustomHue(v);
+                           applyCustomColor(v, customSat, customLight);
+                         }}
+                         className="w-full h-2 rounded-lg appearance-none cursor-pointer"
+                         style={{ background: 'linear-gradient(to right, #ef4444, #f59e0b, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)' }}
+                       />
+                     </div>
+
+                     <div className="space-y-2 mt-2">
+                       <div className="flex items-center justify-between text-[11px] text-[#cbd5e1]"><span>Lightness</span><span>{customLight}%</span></div>
+                       <input
+                         type="range"
+                         min={20}
+                         max={80}
+                         value={customLight}
+                         onChange={(e) => {
+                           const v = Number(e.target.value);
+                           setCustomLight(v);
+                           applyCustomColor(customHue, customSat, v);
+                         }}
+                         className="w-full accent-[#F97316]"
+                       />
+                     </div>
+
+                     <div className="space-y-2 mt-2">
+                       <div className="flex items-center justify-between text-[11px] text-[#cbd5e1]"><span>Saturation</span><span>{customSat}%</span></div>
+                       <input
+                         type="range"
+                         min={0}
+                         max={100}
+                         value={customSat}
+                         onChange={(e) => {
+                           const v = Number(e.target.value);
+                           setCustomSat(v);
+                           applyCustomColor(customHue, v, customLight);
+                         }}
+                         className="w-full accent-[#F97316]"
+                       />
+                     </div>
+                   </div>
+                  
+                  <div className="space-y-2 mt-2">
+                    <div className="grid grid-cols-3 gap-1 bg-surface p-1.5 rounded-xl">
                       {[
                         { id: 'top-left', label: '↖' },
                         { id: 'top-center', label: '↑' },
@@ -753,7 +877,7 @@ const Generate: React.FC = () => {
                     </button>
                     {textOverlay.position === 'custom' && (
                       <div className="space-y-3 bg-surface p-3 rounded-lg">
-                        <div className="space-y-2">
+                        <div className="space-y-2 mt-2">
                           <div className="flex items-center justify-between">
                             <span className="text-xs text-text-secondary">{t('generate.position_x')}</span>
                             <span className="text-xs text-text-muted">{textOverlay.positionX}%</span>
@@ -767,7 +891,7 @@ const Generate: React.FC = () => {
                             className="w-full"
                           />
                         </div>
-                        <div className="space-y-2">
+                        <div className="space-y-2 mt-2">
                           <div className="flex items-center justify-between">
                             <span className="text-xs text-text-secondary">{t('generate.position_y')}</span>
                             <span className="text-xs text-text-muted">{textOverlay.positionY}%</span>
@@ -914,7 +1038,7 @@ const Generate: React.FC = () => {
                   onClick={() => { clearFiles(); setDraggedItem(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
                   className="text-xs text-text-muted hover:text-text-primary border border-surface-light rounded-md px-2 py-1 transition-colors"
                 >
-                  áƒ’áƒáƒ¡áƒ£áƒ¤áƒ—áƒáƒ•áƒ”áƒ‘áƒ
+                  გასუფთავება
                 </button>
               </div>
                <div className="grid grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2">
@@ -937,7 +1061,7 @@ const Generate: React.FC = () => {
                         className="absolute w-[90%] z-10"
                          style={{ 
                             ...getPreviewStyle(textOverlay),
-                            color: TEXT_COLORS.find(c => c.name === textOverlay.color)?.value || 'white',
+                            color: resolvedOverlayColor,
                             textShadow: '1px 1px 2px rgba(0,0,0,0.8)'
                          }}
                        >
@@ -984,7 +1108,7 @@ const Generate: React.FC = () => {
               const platformName = platformNames[fmt] || fmt;
               
               return (
-                <div key={fmt} className="bg-surface border border-surface-light rounded-xl p-4 flex flex-col h-[300px]">
+                <div key={fmt} className="bg-surface border border-surface-light rounded-xl p-4 flex flex-col h-[380px]">
                   <div className="flex justify-between items-center mb-2">
                     <div className="flex flex-col">
                       <span className="text-sm font-bold text-primary">{platformName}</span>
@@ -994,7 +1118,7 @@ const Generate: React.FC = () => {
                   </div>
                   <div className="flex-1 flex items-center justify-center bg-surface-dark rounded-lg overflow-hidden mb-3 relative">
                     {isDone && file ? (
-                      <video controls className="w-full h-full object-contain" src={`/api/jobs/${jobId}/download/${file}`} />
+                      <CustomVideoPlayer className="w-full h-full" src={`/api/jobs/${jobId}/download/${file}`} />
                     ) : (
                       <div className="text-center">
                         <div className="text-2xl font-bold text-text-primary mb-2">{pct}%</div>
@@ -1344,4 +1468,6 @@ const Generate: React.FC = () => {
 };
 
 export default Generate;
+
+
 

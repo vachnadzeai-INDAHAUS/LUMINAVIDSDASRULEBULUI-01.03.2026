@@ -2,6 +2,7 @@
 import { Download, Archive, Youtube, Instagram, Facebook, Video, Film, Trash2, Loader2 } from 'lucide-react';
 import { useLanguage } from '../i18n/useLanguage';
 import { useGenerationStore, useHasActiveJob } from '../stores/generationStore';
+import CustomVideoPlayer from '../components/CustomVideoPlayer';
 
 interface Job {
   jobId: string;
@@ -217,9 +218,8 @@ const Outputs: React.FC = () => {
 
                     {/* Middle: Video Preview */}
                     <div className="flex-1 relative bg-black rounded border border-[#374151] overflow-hidden mb-4">
-                        <video
-                            controls
-                            className="w-full h-full object-contain"
+                        <CustomVideoPlayer
+                            className="w-full h-full"
                             src={`/api/jobs/${selectedJobId}/download/${file}?v=${selectedJobId}`}
                         />
                     </div>
